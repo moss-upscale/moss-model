@@ -9,9 +9,10 @@ opencv = { version = "0.97.0", default-features = false, features = ["imgproc", 
 rayon = "1.10"
 num_cpus = "1.17.0"
 
-ort = { version = "2.0.0-rc.10"}
+ort = { version = "2.0.0-rc.10" }
 
 [features]
 android = ["ort/nnapi"]
 macos = ["ort/coreml"]
 windows = ["ort/cuda", "ort/directml"]
+linux = ["ort/cuda", "ort/tensorrt", "ort/rocm"]

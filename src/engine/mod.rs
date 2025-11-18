@@ -28,10 +28,8 @@ fn create_common_session_builder() -> OrtResult<SessionBuilder> {
     #[cfg(target_os = "linux")]
     {
         providers.push(CUDAExecutionProvider::default().build());
-        #[cfg(feature = "tensorrt")]
-        {
-            providers.push(TensorRTExecutionProvider::default().build());
-        }
+        providers.push(TensorRTExecutionProvider::default().build());
+        providers.push(ROCmExecutionProvider::default().build());
     }
 
     providers.push(CPUExecutionProvider::default().build());
