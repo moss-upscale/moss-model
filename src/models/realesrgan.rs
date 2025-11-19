@@ -34,6 +34,7 @@ impl Default for TilingConfig {
 pub struct RealEsrgan {
     session: Session,
     tiling: TilingConfig,
+    progress_cb: Option<std::sync::Arc<dyn Fn(f32) + Send + Sync>>,
 }
 
 struct TilePrep {
@@ -53,6 +54,7 @@ impl RealEsrgan {
         Ok(Self {
             session,
             tiling: TilingConfig::default(),
+            progress_cb: None,
         })
     }
 
@@ -62,6 +64,7 @@ impl RealEsrgan {
         Ok(Self {
             session,
             tiling: TilingConfig::default(),
+            progress_cb: None,
         })
     }
 
@@ -289,6 +292,12 @@ impl RealEsrgan {
         let mut roi_dst = out_canvas.roi_mut(first_dst_rect).map_err(|e| e.to_string())?;
         first_tile_mat.copy_to(&mut roi_dst).map_err(|e| e.to_string())?;
 
+        let total_tiles = tasks.len() as f32;
+        let mut processed_tiles = 1.0f32;
+        if let Some(cb) = &self.progress_cb {
+            cb((processed_tiles / total_tiles).min(1.0));
+        }
+
         if token.is_cancelled() {
             return Err("Cancelled".to_string());
         }
@@ -309,6 +318,10 @@ impl RealEsrgan {
             let (tile_cropped, dst_rect) = Self::crop_tile(&tile_out, &prep, scale_est)?;
             let mut roi_dst = out_canvas.roi_mut(dst_rect).map_err(|e| e.to_string())?;
             tile_cropped.copy_to(&mut roi_dst).map_err(|e| e.to_string())?;
+            processed_tiles += 1.0;
+            if let Some(cb) = &self.progress_cb {
+                cb((processed_tiles / total_tiles).min(1.0));
+            }
         }
 
         log::info!("infer_tiled done: output={}x{}, scale={}", w * scale, h * scale, scale);
@@ -358,5 +371,9 @@ impl SuperResolution for RealEsrgan {
             log::info!("SR run done: output={}x{}", out_cropped.cols(), out_cropped.rows());
             Ok(out_cropped)
         }
+    }
+
+    fn set_progress_callback(&mut self, cb: Option<std::sync::Arc<dyn Fn(f32) + Send + Sync>>) {
+        self.progress_cb = cb;
     }
 }

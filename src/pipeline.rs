@@ -18,6 +18,7 @@ pub struct SrPipeline {
     model: Box<dyn SuperResolution>,
     base_scale: f64,
     strategy: ScaleStrategy,
+    progress_cb: Option<std::sync::Arc<dyn Fn(f32) + Send + Sync>>,
 }
 
 impl SrPipeline {
@@ -27,6 +28,7 @@ impl SrPipeline {
             model,
             base_scale,
             strategy: ScaleStrategy::NearestPower,
+            progress_cb: None,
         }
     }
 
@@ -41,6 +43,13 @@ impl SrPipeline {
                 ScaleStrategy::FloorPower => "FloorPower",
             }
         );
+    }
+
+    pub fn set_progress_callback<F>(&mut self, cb: F)
+    where
+        F: Fn(f32) + Send + Sync + 'static,
+    {
+        self.progress_cb = Some(std::sync::Arc::new(cb));
     }
 
     pub fn run_to_scale(&mut self, input: Mat, target_scale: f64, token: &CancellationToken) -> Result<Mat, String> {
@@ -71,13 +80,32 @@ impl SrPipeline {
 
         // Apply SR iteratively.
         let mut current = input;
-        for _ in 0..passes {
+        for i in 0..passes {
             if token.is_cancelled() {
                 return Err("Cancelled".to_string());
             }
             log::debug!("Pipeline SR pass start");
+            if let Some(cb) = &self.progress_cb {
+                let total_steps = (passes + 1) as f32;
+                let base = (i as f32) / total_steps;
+                let span = 1.0f32 / total_steps;
+                self.model.set_progress_callback(Some({
+                    let cb = cb.clone();
+                    std::sync::Arc::new(move |p| {
+                        let v = (base + p.clamp(0.0, 1.0) * span).min(1.0);
+                        cb(v);
+                    })
+                }));
+            } else {
+                self.model.set_progress_callback(None);
+            }
             current = self.model.run(current, token)?;
             log::debug!("Pipeline SR pass end: current={}x{}", current.cols(), current.rows());
+            if let Some(cb) = &self.progress_cb {
+                let total_steps = (passes + 1) as f32;
+                let v = ((i + 1) as f32) / total_steps;
+                cb(v);
+            }
         }
 
         // Ratio from achieved scale to target.
@@ -86,6 +114,9 @@ impl SrPipeline {
         log::debug!("Pipeline achieved_scale={}, ratio={}", achieved_scale, ratio);
 
         if (ratio - 1.0).abs() < f64::EPSILON {
+            if let Some(cb) = &self.progress_cb {
+                cb(1.0);
+            }
             return Ok(current);
         }
 
@@ -110,6 +141,9 @@ impl SrPipeline {
             if interp == imgproc::INTER_AREA { "AREA" } else { "LANCZOS4" }
         );
 
+        if let Some(cb) = &self.progress_cb {
+            cb(1.0);
+        }
         Ok(out)
     }
 }
