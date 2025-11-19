@@ -10,6 +10,7 @@ rayon = "1.10"
 num_cpus = "1.17.0"
 
 ort = { version = "2.0.0-rc.10" }
+log = "0.4.28"
 
 [features]
 android = ["ort/nnapi"]

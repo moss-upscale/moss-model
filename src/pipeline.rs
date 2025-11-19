@@ -32,6 +32,15 @@ impl SrPipeline {
 
     pub fn set_strategy(&mut self, strategy: ScaleStrategy) {
         self.strategy = strategy;
+        log::info!(
+            "Pipeline strategy set: {}",
+            match strategy {
+                ScaleStrategy::SinglePass => "SinglePass",
+                ScaleStrategy::NearestPower => "NearestPower",
+                ScaleStrategy::CeilPower => "CeilPower",
+                ScaleStrategy::FloorPower => "FloorPower",
+            }
+        );
     }
 
     pub fn run_to_scale(&mut self, input: Mat, target_scale: f64, token: &CancellationToken) -> Result<Mat, String> {
@@ -53,18 +62,28 @@ impl SrPipeline {
         }
         .max(0);
 
+        log::info!(
+            "Pipeline run_to_scale: target_scale={}, base_scale={}, strategy_passes={}",
+            target_scale,
+            self.base_scale,
+            passes
+        );
+
         // Apply SR iteratively.
         let mut current = input;
         for _ in 0..passes {
             if token.is_cancelled() {
                 return Err("Cancelled".to_string());
             }
+            log::debug!("Pipeline SR pass start");
             current = self.model.run(current, token)?;
+            log::debug!("Pipeline SR pass end: current={}x{}", current.cols(), current.rows());
         }
 
         // Ratio from achieved scale to target.
         let achieved_scale = if passes == 0 { 1.0 } else { self.base_scale.powi(passes) };
         let ratio = target_scale / achieved_scale;
+        log::debug!("Pipeline achieved_scale={}, ratio={}", achieved_scale, ratio);
 
         if (ratio - 1.0).abs() < f64::EPSILON {
             return Ok(current);
@@ -81,6 +100,15 @@ impl SrPipeline {
         let mut out = Mat::default();
         let interp = if ratio < 1.0 { imgproc::INTER_AREA } else { imgproc::INTER_LANCZOS4 };
         imgproc::resize(&current, &mut out, core::Size::new(w_target, h_target), 0.0, 0.0, interp).map_err(|e| e.to_string())?;
+
+        log::info!(
+            "Pipeline resize: {}x{} -> {}x{}, method={}",
+            w_cur,
+            h_cur,
+            w_target,
+            h_target,
+            if interp == imgproc::INTER_AREA { "AREA" } else { "LANCZOS4" }
+        );
 
         Ok(out)
     }
